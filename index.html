@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>シン・2ちゃんねる検定</title>
+<style>
+  :root { --bg:#efefef; --card:#fff; --ink:#222; --sub:#666; --ok:#1a7f37; --ng:#c62828; --accent:#800000; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:"MS PGothic","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; line-height:1.7; }
+  .wrap { max-width:680px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { color:var(--accent); font-size:1.6rem; margin:0 0 4px; }
+  .lead { color:var(--sub); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid #ccc; border-radius:6px; padding:20px; }
+  .meta { color:var(--sub); font-size:.9rem; display:flex; justify-content:space-between; }
+  .q { font-size:1.15rem; font-weight:bold; margin:8px 0 16px; white-space:pre-wrap; }
+  .choice { display:block; width:100%; text-align:left; font:inherit; padding:12px 14px; margin:8px 0;
+            background:#fafafa; border:1px solid #bbb; border-radius:4px; cursor:pointer; white-space:pre-line; }
+  .choice:hover:not(:disabled) { background:#fff5e6; border-color:var(--accent); }
+  .choice:disabled { cursor:default; }
+  .choice.correct { background:#e6f4ea; border-color:var(--ok); font-weight:bold; }
+  .choice.wrong { background:#fdecea; border-color:var(--ng); }
+  .fb { margin-top:16px; padding:12px 14px; border-radius:4px; display:none; }
+  .fb.ok { display:block; background:#e6f4ea; border-left:4px solid var(--ok); }
+  .fb.ng { display:block; background:#fdecea; border-left:4px solid var(--ng); }
+  .fb strong { display:block; font-size:1.1rem; }
+  .btn { font:inherit; padding:10px 20px; border:none; border-radius:4px; background:var(--accent);
+         color:#fff; cursor:pointer; margin-top:16px; }
+  .btn.ghost { background:#fff; color:var(--accent); border:1px solid var(--accent); margin-left:8px; }
+  .score { font-size:2.4rem; font-weight:bold; color:var(--accent); margin:8px 0; }
+  .rank { font-size:1.2rem; font-weight:bold; }
+  .review { margin-top:20px; font-size:.92rem; }
+  .review li { margin-bottom:8px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+  <p class="lead" id="lead"></p>
+
+  <div class="card" id="start">
+    <p id="startText"></p>
+    <button class="btn" id="startBtn" onclick="startQuiz()"></button>
+  </div>
+
+  <div class="card hidden" id="quiz">
+    <div class="meta"><span id="progress"></span><span id="running"></span></div>
+    <div class="q" id="question"></div>
+    <div id="choices"></div>
+    <div class="fb" id="feedback"></div>
+    <button class="btn hidden" id="next" onclick="nextQuestion()"></button>
+  </div>
+
+  <div class="card hidden" id="result">
+    <div id="resultHeading"></div>
+    <div class="score" id="score"></div>
+    <div class="rank" id="rank"></div>
+    <p id="rankText"></p>
+    <button class="btn" id="retryBtn" onclick="startQuiz()"></button>
+    <button class="btn ghost" id="shareBtn" onclick="share()"></button>
+    <ol class="review" id="review"></ol>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   ここだけ編集すればOK
+   - answer: 正解の選択肢の番号（0から数える）
+   - correct: 正解したときの一言解説
+   - wrong:   不正解だったときの一言解説
+   - wrongByChoice（任意）: 選んだ誤答ごとの一言 { 選択肢番号: "解説" }。wrong の前に表示される
+   ===================================================================== */
+const QUIZ = {
+  // 画面の文言（スプシの「文言」シート）。{ } の部分は自動で差し込まれる
+  texts: {
+    title: "シン・2ちゃんねる検定",
+    lead: "\"本物\" なら当然全問正解できるよな？",
+    startText: "全{total}問。1問ごとにコメントも出るよ。",
+    startButton: "検定スタート",
+    progress: "第{n}問 / 全{total}問",
+    running: "正解 {score}",
+    correctLabel: "○ 正解",
+    wrongLabel: "× 不正解",
+    nextButton: "次の問題へ",
+    resultButton: "結果を見る",
+    resultHeading: "おまいの正解数",
+    rankLabel: "称号：{rank}",
+    retryButton: "もう一度",
+    shareButton: "結果をXに投稿",
+    shareText: "{title}で {score}/{total} 問正解、称号：{rank}でした",
+    reviewAnswer: "（正解：{answer}）"
+  },
+  shuffleQuestions: false,   // 出題順をランダムにする
+  shuffleChoices: true,     // 選択肢の並びをランダムにする
+  questions: [
+    {"q": "『電車男』で、助けた女性からお礼として届いた品は？", "choices": ["エルメスのティーカップ", "ヴィトンのスカーフ", "ディオールのネクタイ", "バレンシアガのTシャツ"], "answer": 0, "correct": "正解。だから彼女の名前は「エルメス」", "wrong": "正解はエルメスのティーカップ。", "wrongByChoice": {"1": "00年代前半水準で考えると女性的すぎるな", "2": "それはかっこよすぎるな", "3": "渋谷か？"}},
+    {"q": "「ゴルァ」と並ぶ、ギコ猫の決め台詞", "choices": ["逝ってよし", "マターリしようよ", "オマエモナー", "ガッ"], "answer": 0, "correct": "正解。あの頃のAAたちは今どこにいるんだろうね", "wrong": "正解は「逝ってよし」。", "wrongByChoice": {"1": "それはモララー。", "2": "それはモナー。", "3": "それはぬるぽへのツッコミ。"}},
+    {"q": "「うそはうそであると見抜ける人でないと(掲示板を使うのは)難しい」", "choices": ["西鉄バスジャック事件", "のまネコ騒動", "電車男の書籍化", "ギコ猫商標騒動"], "answer": 0, "correct": "正解。2000年、犯人の犯行予告で2ちゃんねるが一斉に報道されたころの発言だね", "wrong": "正解は西鉄バスジャック事件（2000年）", "wrongByChoice": {"1": "のまネコ騒動は2005年。発言はそれよりずっと前。", "2": "ここから一気に人が流れてきたよね", "3": "いやな事件だった"}},
+    {"q": "2013年に会員情報の流出で大炎上した有料サービス「2ちゃんねるビューア」の通称は？", "choices": ["●", "★", "◆", "浪人"], "answer": 0, "correct": "正解。「●持ち」の書き込みが特定されまくった。", "wrong": "正解は●（マル）。いやな事件だったね", "wrongByChoice": {"1": "★はキャップの印。運営とか。", "2": "◆はトリップの印。", "3": "浪人はその後に出た後継サービス。"}},
+    {"q": "8月危機、誰が救った？", "choices": ["UNIX板住民", "ダム板住民", "鬼女板住民", "オカルト板住民"], "answer": 0, "correct": "正解。2001年8月、2ちゃんねる閉鎖の危機を救ったのはUNIX板の勇者たちだった", "wrong": "正解はUNIX板住民。転送量の削減に奔走して閉鎖を回避した。", "wrongByChoice": {"1": "また騙されてダム板に飛ばされたわけだが", "2": "2ちゃんねる最恐の板", "3": "それはワイや"}},
+    {"q": "2000年代前半、管理人はなんと呼ばれていた？", "choices": ["たらこ", "論破王", "ヒゲロン毛", "松茸"], "answer": 0, "correct": "正解。まさかこんな有名人になるなんて誰も思ってなかったよ", "wrong": "正解はたらこ。みんなから親しまれてて雲の上の人感なんて全くなかったよ", "wrongByChoice": {"1": "ひろゆキッズはYouTubeに帰れ！！", "2": "当時ロン毛ではあったけどヒゲは生やしてなかったはず", "3": "食べ物シリーズで惑わそうと思って"}},
+    {"q": "名前欄に何を付けて書き込むと、トリップ（◆xxxx）が表示される？", "choices": ["#", "!", "$", "&&"], "answer": 0, "correct": "正解。#の後ろの文字列から◆以下が生成される。", "wrong": "正解は#。"},
+    {"q": "世界の真理、あるいは虚無、あるいは混沌と静寂", "choices": ["tanasinn", "miyoco", "Jane", "hiroyuki"], "answer": 0, "correct": "Don't think. Feel. ……tanasinn", "wrong": "正解はtanasinn。考えるな、感じろ。", "wrongByChoice": {"1": "これは人気キャラ", "2": "それは専ブラ。", "3": "まあ、確かに管理人だけども。"}},
+    {"q": "w（←半角単芝）", "choices": ["もしもし ガチャ", "山崎渉", "自重汁", "また騙されてダム板に飛ばされたわけだが"], "answer": 0, "correct": "正解。もしもしは帰れ！", "wrong": "正解は「もしもし ガチャ」。半角でwを打つのはガラケーであり、ガラケー普及により携帯からアクセスするキッズが増えたことにより民度が落ちることを恐れたねらーたちがこぞって馬鹿にするために使っていた構文", "wrongByChoice": {"1": "それは荒らし(^^)", "2": "おまいら自重汁（←ガチの00年代初期しか使われてない", "3": "安価下"}},
+    {"q": "秘密のサイト「裏2ちゃんねる」への行き方は？", "choices": ["「fusianasan」\n「guest guest」", "「fushianasan」\n「admin login」", "「hiroyuki」\n「rouge」", "「carnival」\n「start」"], "answer": 0, "correct": "正解。IPアドレス表示されてびびったよね、分かるよ。俺たちは大人になった。", "wrong": "正解は名前欄に「fusianasan」。押した瞬間ホストが晒されるのは通過儀礼。", "wrongByChoice": {"1": "さては半年ROMらない香具師を弄んでいたな？", "2": "まあ、確かに管理人だけども。", "3": "奇蹟のカーニバル、開幕だ"}}
+  ],
+  // 称号（スプシの「称号」シート）。min = 正解数がこれ以上なら
+  ranks: [
+    { min: 10, name: "ニート", text: "俺らのスタンダード。またお前らに会えて嬉しいよ" },
+    { min: 8, name: "ねらー", text: "あの頃楽しかったよな" },
+    { min: 5, name: "まとめ民", text: "ハム速に帰れ！" },
+    { min: 2, name: "新参", text: "もしもし 「半年ROMれ」 ガチャ" },
+    { min: 0, name: "一般人", text: "リア充か？VIVANTでも観てろ" }
+  ]
+};
+/* ===================================================================== */
+
+const $ = id => document.getElementById(id);
+let order = [], idx = 0, correctCount = 0, log = [];
+
+function shuffle(a){ a = a.slice(); for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+const T = QUIZ.texts;
+const total = QUIZ.questions.length;
+function t(key, vars){
+  vars = Object.assign({ title: T.title, total }, vars || {});
+  return (T[key] || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+}
+let currentRank = null;
+
+$("title").textContent = t("title");
+$("lead").textContent = t("lead");
+$("startText").textContent = t("startText");
+$("startBtn").textContent = t("startButton");
+$("resultHeading").textContent = t("resultHeading");
+$("retryBtn").textContent = t("retryButton");
+$("shareBtn").textContent = t("shareButton");
+document.title = t("title");
+
+function startQuiz(){
+  const ids = QUIZ.questions.map((_,i)=>i);
+  order = QUIZ.shuffleQuestions ? shuffle(ids) : ids;
+  idx = 0; correctCount = 0; log = [];
+  $("start").classList.add("hidden");
+  $("result").classList.add("hidden");
+  $("quiz").classList.remove("hidden");
+  render();
+}
+
+function render(){
+  const item = QUIZ.questions[order[idx]];
+  $("progress").textContent = t("progress", { n: idx+1 });
+  $("running").textContent = t("running", { score: correctCount });
+  $("question").textContent = item.q;
+  $("feedback").className = "fb";
+  $("next").classList.add("hidden");
+  const box = $("choices"); box.innerHTML = "";
+  const cIdx = item.choices.map((_,i)=>i);
+  (QUIZ.shuffleChoices ? shuffle(cIdx) : cIdx).forEach(ci => {
+    const b = document.createElement("button");
+    b.className = "choice"; b.textContent = item.choices[ci]; b.dataset.ci = ci;
+    b.onclick = () => choose(ci);
+    box.appendChild(b);
+  });
+}
+
+function choose(ci){
+  const item = QUIZ.questions[order[idx]];
+  const ok = ci === item.answer;
+  if (ok) correctCount++;
+  document.querySelectorAll(".choice").forEach(b => {
+    b.disabled = true;
+    const n = Number(b.dataset.ci);
+    if (n === item.answer) b.classList.add("correct");
+    else if (n === ci) b.classList.add("wrong");
+  });
+  const byChoice = !ok && item.wrongByChoice && item.wrongByChoice[ci];
+  const lines = ok ? [item.correct] : (byChoice ? [byChoice, item.wrong] : [item.wrong]);
+  const fb = $("feedback");
+  fb.className = "fb " + (ok ? "ok" : "ng");
+  fb.innerHTML = "";
+  const head = document.createElement("strong"); head.textContent = ok ? t("correctLabel") : t("wrongLabel");
+  fb.append(head);
+  lines.filter(Boolean).forEach(t => { const d = document.createElement("div"); d.textContent = t; fb.append(d); });
+  $("running").textContent = t("running", { score: correctCount });
+  log.push({ q:item.q, ok, answer:item.choices[item.answer] });
+  const nx = $("next");
+  nx.textContent = idx === order.length-1 ? t("resultButton") : t("nextButton");
+  nx.classList.remove("hidden");
+}
+
+function nextQuestion(){
+  idx++;
+  if (idx < order.length) render(); else showResult();
+}
+
+function showResult(){
+  $("quiz").classList.add("hidden");
+  $("result").classList.remove("hidden");
+  const r = QUIZ.ranks.slice().sort((a,b) => b.min - a.min).find(x => correctCount >= x.min) || { name: "", text: "" };
+  currentRank = r;
+  $("score").textContent = `${correctCount} / ${order.length}`;
+  $("rank").textContent = t("rankLabel", { rank: r.name });
+  $("rankText").textContent = r.text;
+  const ol = $("review"); ol.innerHTML = "";
+  log.forEach(l => {
+    const li = document.createElement("li");
+    li.textContent = `${l.ok ? "○" : "×"} ${l.q}${t("reviewAnswer", { answer: l.answer })}`;
+    ol.appendChild(li);
+  });
+}
+
+function share(){
+  const text = t("shareText", { score: correctCount, rank: currentRank ? currentRank.name : "" });
+  const url = location.protocol.startsWith("http") ? location.href : "";
+  window.open("https://twitter.com/intent/tweet?text=" + encodeURIComponent(text) + (url ? "&url=" + encodeURIComponent(url) : ""), "_blank");
+}
+</script>
+</body>
+</html>
